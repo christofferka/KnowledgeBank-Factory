@@ -1,0 +1,438 @@
+{
+  "name": "02 - Start Task (Basic B)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "f3d027b8-2888-4f33-94b3-1edf351959f5",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://api.github.com/repos/christofferka/KnowledgeBank-Factory/issues",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "state",
+              "value": "open"
+            },
+            {
+              "name": "labels",
+              "value": "Building"
+            },
+            {
+              "name": "per_page",
+              "value": "1"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e7ef90ac-4eec-4a94-a1c8-7b13f5a1a78d",
+      "name": "Get Building Issues",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        256,
+        0
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "githubApi": {
+          "id": "ktZZbz1h3glVPHL7",
+          "name": "GitHub account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// An empty response is represented by an empty item when Always Output Data is enabled.\nconst rows = $input.all().flatMap(({ json }) =>\n  Array.isArray(json) ? json : Array.isArray(json.body) ? json.body : [json]\n);\n// Fail closed if there is any non-empty item, rather than starting a second task.\nif (rows.some(row => row && Object.keys(row).length > 0)) return [];\nreturn [{ json: { idle: true } }];"
+      },
+      "id": "17e1f47b-3f0f-4342-ad25-0430b87083e4",
+      "name": "Check if Idle",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        528,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "http://host.docker.internal:8000/health",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "f986b458-96c0-4008-bfc0-862c56cc6f1b",
+      "name": "Runner Health",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        784,
+        0
+      ],
+      "credentials": {
+        "githubApi": {
+          "id": "ktZZbz1h3glVPHL7",
+          "name": "GitHub account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const h = $input.first().json;\nif (h.status !== 'ok' || h.busy !== false) return [];\nreturn [{json: {idle: true}}];"
+      },
+      "id": "8e8a54b9-2e09-4668-b7d0-0e8c28935f25",
+      "name": "Check Runner Idle",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://api.github.com/repos/christofferka/KnowledgeBank-Factory/issues",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "state",
+              "value": "open"
+            },
+            {
+              "name": "labels",
+              "value": "Approved"
+            },
+            {
+              "name": "creator",
+              "value": "christofferka"
+            },
+            {
+              "name": "sort",
+              "value": "created"
+            },
+            {
+              "name": "direction",
+              "value": "asc"
+            },
+            {
+              "name": "per_page",
+              "value": "100"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "f8e59d94-0469-4f32-bc1d-37af1ff3d5d8",
+      "name": "Get Approved Issues",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1296,
+        0
+      ],
+      "credentials": {
+        "githubApi": {
+          "id": "ktZZbz1h3glVPHL7",
+          "name": "GitHub account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Only open, approved issues created by the repository owner are eligible.\nconst rows = $input.all().flatMap(({ json }) =>\n  Array.isArray(json) ? json : Array.isArray(json.body) ? json.body : [json]\n);\nconst issues = rows.filter(issue =>\n  Number.isInteger(issue.number) &&\n  !issue.pull_request &&\n  issue.state === 'open' &&\n  issue.user?.login === 'christofferka' &&\n  issue.labels?.some(label => label.name === 'Approved')\n);\nissues.sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at) || a.number - b.number);\nreturn issues.length ? [{ json: issues[0] }] : [];"
+      },
+      "id": "90c1d00c-f8d6-4c9f-9444-fd90e9de7632",
+      "name": "Select Task",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1568,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://api.github.com/repos/christofferka/KnowledgeBank-Factory/issues/{{ $json.number }}/comments",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "per_page",
+              "value": "100"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          },
+          "timeout": 10000
+        }
+      },
+      "id": "9d8871b8-d120-45f9-94da-2139c0f73d4b",
+      "name": "Get Task Comments",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1824,
+        0
+      ],
+      "credentials": {
+        "githubApi": {
+          "id": "ktZZbz1h3glVPHL7",
+          "name": "GitHub account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const issue = $('Select Task').first().json;\nconst comments = $input.all().flatMap(({json}) => Array.isArray(json.body) ? json.body : Array.isArray(json) ? json : [json])\n  .filter(c => c.user?.login === 'christofferka' && typeof c.body === 'string')\n  .sort((a,b) => a.id - b.id);\nconst prefix = '## AI-generated specification';\nconst latest = comments.filter(c => c.body.startsWith(prefix)).at(-1);\nif (!latest) throw new Error('Approved issue has no AI-generated specification; check issue #' + issue.number);\nconst feedback = comments.filter(c => c.id > latest.id && !c.body.startsWith(prefix))\n  .map(c => c.body).join('\\n\\n');\nreturn [{json:{issue_number:issue.number,title:issue.title,specification:latest.body,feedback}}];"
+      },
+      "id": "d5e830c5-533d-47f7-938a-489a9b0e2a4f",
+      "name": "Prepare Task",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2080,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "=https://api.github.com/repos/christofferka/KnowledgeBank-Factory/issues/{{ $json.issue_number }}/labels",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"labels\": [\n    \"Building\"\n  ]\n}",
+        "options": {}
+      },
+      "id": "4d387f17-7d59-4882-8c25-ddb48b9ea152",
+      "name": "Set Building",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2336,
+        0
+      ],
+      "credentials": {
+        "githubApi": {
+          "id": "ktZZbz1h3glVPHL7",
+          "name": "GitHub account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8000/tasks",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $('Prepare Task').first().json }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          },
+          "timeout": 15000
+        }
+      },
+      "id": "e9e9edac-d8d7-4e6b-a79c-50d9f5eceac6",
+      "name": "Dispatch Task",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2608,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "K5xGpxzUMXjft61P",
+          "name": "KnowledgeBank Runner"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nif (r.statusCode !== 202) throw new Error('Runner did not return HTTP 202: ' + r.statusCode);\nreturn [{json: {accepted: true, issue_number: $('Prepare Task').first().json.issue_number, response: r.body ?? null}}];"
+      },
+      "id": "1435980e-ac3a-411e-aa34-49fd3c7a0894",
+      "name": "Confirm Accepted",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2864,
+        0
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get Building Issues",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Building Issues": {
+      "main": [
+        [
+          {
+            "node": "Check if Idle",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check if Idle": {
+      "main": [
+        [
+          {
+            "node": "Runner Health",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Runner Health": {
+      "main": [
+        [
+          {
+            "node": "Check Runner Idle",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Runner Idle": {
+      "main": [
+        [
+          {
+            "node": "Get Approved Issues",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Approved Issues": {
+      "main": [
+        [
+          {
+            "node": "Select Task",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Select Task": {
+      "main": [
+        [
+          {
+            "node": "Get Task Comments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Task Comments": {
+      "main": [
+        [
+          {
+            "node": "Prepare Task",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Task": {
+      "main": [
+        [
+          {
+            "node": "Set Building",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Building": {
+      "main": [
+        [
+          {
+            "node": "Dispatch Task",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dispatch Task": {
+      "main": [
+        [
+          {
+            "node": "Confirm Accepted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "69f0a3a3-cbde-403d-b61b-ed3de8282892",
+  "meta": {
+    "instanceId": "239fa07ba003640a68b000fc973353240627f9ff95cfabb482babd49ac40fdf2"
+  },
+  "nodeGroups": [],
+  "id": "R3fwrS22WfNZPO0C",
+  "tags": []
+}

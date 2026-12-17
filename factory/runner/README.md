@@ -8,8 +8,36 @@ results to n8n until they are explicitly acknowledged.
 
 HTTP endpoints enqueue one task at a time; a background thread checks out the
 branch, runs Claude non-interactively with a restricted tool allowlist, parses
-the structured `agent_result.json`, and — only on `done` — commits and pushes
-to `issue-N`. n8n is responsible for opening the pull request.
+the structured `agent_result.json`, and — only on `done` AND after the runner
+has independently diff-checked the work and re-executed pytest — commits and
+pushes to `issue-N`. n8n is responsible for opening the pull request.
+
+## Independent validation (Advanced)
+
+The agent's `done` is not trusted. When the agent returns `done`, the runner:
+
+1. Collects the diff against the base branch via `git status --porcelain`,
+   excluding runtime artifacts (`agent_result.json`, `.venv/`, caches, SQLite
+   files, `*.pyc`).
+2. If there are **no implementation changes**, the result is converted to
+   `stuck` — the agent cannot report success without shipping anything.
+3. Classifies the changes for **flags**:
+   - `.github/` touched → flag.
+   - An existing test is modified or deleted → flag.
+   - Adding new test files alone does not flag.
+4. Runs `python -m pytest knowledgebank/tests/ -v` in a subprocess with a
+   bounded timeout (`TEST_TIMEOUT_SECONDS`, default 300 s), sanitized env
+   (no `GITHUB_TOKEN`, no `RUNNER_TOKEN`), and its own process group so
+   timeout → `SIGTERM` → `SIGKILL` kills every child.
+5. Failed tests, pytest timeout, and "no tests collected" (exit 5) are all
+   converted to `stuck`. Failed work is **not** committed, but is left in
+   `work/issue-N/` for inspection or retry.
+6. On success, the agent-reported `test_results` is preserved as
+   `agent_test_results` and the runner's verified output replaces the
+   `test_results` field.
+7. The result also includes `flagged: bool` and `flag_reasons: string[]`.
+   Flagging does **not** block the commit if validation itself passed — n8n
+   just adds a `Flagged` label on the issue and a warning to the PR.
 
 ## Requirements
 
@@ -176,6 +204,16 @@ has no git credentials, no GitHub API access, and no outbound HTTP.
 - `results.json` uses an in-process lock; a crash between read and write
   could corrupt the file. Easy to repair by hand, cheap for the exam scope.
 - No audit log of API calls; a reverse proxy would add that if needed.
+- **Independent validation executes untrusted tests locally.** The runner
+  reduces one risk (an agent lying about test results) by taking on another
+  (running the agent's test code in the runner's user context). No
+  container isolation is provided. Mitigations: `GITHUB_TOKEN` /
+  `RUNNER_TOKEN` are stripped from the pytest subprocess env, the pytest
+  command is fixed (`python -m pytest knowledgebank/tests/ -v`) and not
+  supplied by the agent, and the subprocess is bounded by
+  `TEST_TIMEOUT_SECONDS` and its own process group. For production use,
+  the validator should run in a disposable Docker container or a sandbox
+  such as `firejail`.
 
 ## Limitations
 
@@ -186,3 +224,5 @@ has no git credentials, no GitHub API access, and no outbound HTTP.
   subprocess and HTTP contracts have.
 - Issue verification trusts the current label, not who set it. The AGENTS.md
   state machine assumes only the human can set `Building`/`Approved`.
+- Independent validation runs tests directly on the host; there is no
+  container isolation. See **Security → residual risks**.

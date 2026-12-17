@@ -1,0 +1,386 @@
+{
+  "name": "05 - Resume Task (Basic B)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "a8c88e6d-8648-4efe-980e-ef80230d07e0",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://api.github.com/repos/christofferka/KnowledgeBank-Factory/issues",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "state",
+              "value": "open"
+            },
+            {
+              "name": "labels",
+              "value": "Waiting for you"
+            },
+            {
+              "name": "creator",
+              "value": "christofferka"
+            },
+            {
+              "name": "per_page",
+              "value": "100"
+            },
+            {
+              "name": "sort",
+              "value": "created"
+            },
+            {
+              "name": "direction",
+              "value": "asc"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          },
+          "timeout": 10000
+        }
+      },
+      "id": "3952c223-d621-427d-a352-9af040160772",
+      "name": "Get Waiting Issues",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ],
+      "credentials": {
+        "githubApi": {
+          "id": "ktZZbz1h3glVPHL7",
+          "name": "GitHub account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const response = $input.first().json;\nif (!Array.isArray(response.body)) throw new Error('Expected issue array');\nreturn response.body.filter(i => Number.isSafeInteger(i.number) && i.number > 0 &&\n  !i.pull_request && i.state === 'open' && i.user?.login === 'christofferka' &&\n  i.labels?.some(l => l.name === 'Waiting for you'))\n  .map(i => ({json: i}));"
+      },
+      "id": "5c73af15-939f-4597-b777-32dc863073ec",
+      "name": "Select Waiting Issues",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://api.github.com/repos/christofferka/KnowledgeBank-Factory/issues/{{ $json.number }}/comments",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "per_page",
+              "value": "100"
+            },
+            {
+              "name": "sort",
+              "value": "created"
+            },
+            {
+              "name": "direction",
+              "value": "desc"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          },
+          "timeout": 10000
+        }
+      },
+      "id": "2cea08e4-73e1-4cbb-a38a-7cf06e267cd1",
+      "name": "Get Waiting Comments",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        0
+      ],
+      "credentials": {
+        "githubApi": {
+          "id": "ktZZbz1h3glVPHL7",
+          "name": "GitHub account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Read the question marker written by Workflow 4, not merely the author:\n// both automated and manual comments use the repository owner's identity.\nconst api = 'https://api.github.com/repos/christofferka/KnowledgeBank-Factory';\nconst owner = 'christofferka';\nconst issues = $('Select Waiting Issues').all().map(x => x.json);\nconst candidates = [];\nfor (const item of $input.all()) {\n  const body = item.json.body;\n  if (!Array.isArray(body)) throw new Error('Expected comment array');\n  if (body.length === 0) continue;\n  const issue = issues.find(i => body.every(c => c.issue_url === `${api}/issues/${i.number}`));\n  if (!issue) throw new Error('Comments do not match a selected issue');\n  const comments = body.filter(c => c.user?.login === owner && Number.isSafeInteger(c.id) && typeof c.body === 'string').sort((a,b) => a.id-b.id);\n  const results = comments.filter(c => /^## Agent (question|stuck)\\b/.test(c.body) && /<!-- factory-result:[^>]+ -->/.test(c.body));\n  const question = results.at(-1);\n  if (!question || !question.body.startsWith('## Agent question')) continue;\n  const marker = question.body.match(/<!-- factory-result:([^>]+) -->/);\n  if (!marker) continue;\n  const replies = comments.filter(c => c.id > question.id && c.body.trim() &&\n    !c.body.startsWith('## AI-generated specification') &&\n    !/^## Agent (question|stuck)\\b/.test(c.body) && !c.body.includes('<!-- factory-result:'));\n  if (!replies.length) continue;\n  candidates.push({issue_number:issue.number, question_id:question.id,\n    question_result_id:decodeURIComponent(marker[1]), answer_ids:replies.map(c=>c.id),\n    feedback:replies.map(c=>c.body).join('\\n\\n')});\n}\n// Only one transition per poll; dispatch still decides when the runner is free.\ncandidates.sort((a,b)=>a.answer_ids[0]-b.answer_ids[0]);\nreturn candidates.length ? [{json:candidates[0]}] : [];"
+      },
+      "id": "abd74e9b-5d12-4ffd-a8ea-393efa49901d",
+      "name": "Find New Answers",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "http://host.docker.internal:8000/results",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          },
+          "timeout": 10000
+        }
+      },
+      "id": "5a43323f-0baa-47c3-bc88-94a6252d9564",
+      "name": "Get Pending Results",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "K5xGpxzUMXjft61P",
+          "name": "KnowledgeBank Runner"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const pending = $input.first().json.body;\nif (!Array.isArray(pending)) throw new Error('Expected runner results array');\nconst answer = $('Find New Answers').first().json;\n// Wait for Workflow 4 to finish acknowledging the old result before resuming.\nif (pending.some(r => r.issue_number === answer.issue_number || r.result_id === answer.question_result_id)) return [];\nreturn [{json:answer}];"
+      },
+      "id": "0f8fdc54-f66b-4d0f-9235-5f085c51cbb6",
+      "name": "Check Result Acknowledged",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://api.github.com/repos/christofferka/KnowledgeBank-Factory/issues/{{ $json.issue_number }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          },
+          "timeout": 10000
+        }
+      },
+      "id": "b600d959-a6c6-4b14-b1d6-e1d84ce0acaf",
+      "name": "Get Current Issue",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1680,
+        0
+      ],
+      "credentials": {
+        "githubApi": {
+          "id": "ktZZbz1h3glVPHL7",
+          "name": "GitHub account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const issue = $input.first().json.body;\nconst answer = $('Check Result Acknowledged').first().json;\nconst states = ['Ideas','Refining','Ready for approval','Approved','Building','Waiting for you','Stuck','Your QA','Done'];\nif (!issue || issue.number !== answer.issue_number || issue.pull_request || issue.state !== 'open' || issue.user?.login !== 'christofferka') return [];\nconst labels = (issue.labels || []).map(l => l.name);\nconst currentStates = labels.filter(l=>states.includes(l));\nif (currentStates.length !== 1 || currentStates[0] !== 'Waiting for you') return [];\nreturn [{json:{...answer, labels:[...labels.filter(l=>!states.includes(l)), 'Approved']}}];"
+      },
+      "id": "ce5465c2-9f7a-4862-ac0d-29e45c210966",
+      "name": "Confirm Still Waiting",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "=https://api.github.com/repos/christofferka/KnowledgeBank-Factory/issues/{{ $json.issue_number }}/labels",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { labels: $json.labels } }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          },
+          "timeout": 10000
+        }
+      },
+      "id": "40301d33-68e6-41be-8dad-c35d3a7faa9c",
+      "name": "Set Approved",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2160,
+        0
+      ],
+      "credentials": {
+        "githubApi": {
+          "id": "ktZZbz1h3glVPHL7",
+          "name": "GitHub account 2"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get Waiting Issues",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Waiting Issues": {
+      "main": [
+        [
+          {
+            "node": "Select Waiting Issues",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Select Waiting Issues": {
+      "main": [
+        [
+          {
+            "node": "Get Waiting Comments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Waiting Comments": {
+      "main": [
+        [
+          {
+            "node": "Find New Answers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find New Answers": {
+      "main": [
+        [
+          {
+            "node": "Get Pending Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Pending Results": {
+      "main": [
+        [
+          {
+            "node": "Check Result Acknowledged",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Result Acknowledged": {
+      "main": [
+        [
+          {
+            "node": "Get Current Issue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Current Issue": {
+      "main": [
+        [
+          {
+            "node": "Confirm Still Waiting",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confirm Still Waiting": {
+      "main": [
+        [
+          {
+            "node": "Set Approved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "29b9d8db-01a8-4990-904a-4d340a6874c3",
+  "meta": {
+    "instanceId": "239fa07ba003640a68b000fc973353240627f9ff95cfabb482babd49ac40fdf2"
+  },
+  "nodeGroups": [],
+  "id": "Ykn84CmoMvdXsalC",
+  "tags": []
+}

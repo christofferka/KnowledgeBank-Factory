@@ -1,0 +1,616 @@
+{
+  "name": "04 - Collect Results (Basic B)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "cac9dbf4-fc73-43e4-a767-3a35a30261ec",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        176
+      ]
+    },
+    {
+      "parameters": {
+        "url": "http://host.docker.internal:8000/results",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          },
+          "timeout": 10000
+        }
+      },
+      "id": "976fceef-c825-4d77-b154-06321d7aa75b",
+      "name": "Get Results",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        176
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "K5xGpxzUMXjft61P",
+          "name": "KnowledgeBank Runner"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Process one persisted result per run; leave the rest for the next poll.\nconst raw = $input.first().json;\nif (!Array.isArray(raw.body)) throw new Error('Expected a JSON array from GET /results');\nif (!raw.body.length) return [];\nconst r = raw.body[0];\nif (!r || typeof r.result_id !== 'string' || !r.result_id.trim() ||\n    !Number.isSafeInteger(r.issue_number) || r.issue_number < 1 ||\n    !['done', 'question', 'stuck'].includes(r.status)) {\n  throw new Error('Invalid runner result; not acknowledged');\n}\nif (r.status === 'done' && r.branch !== `issue-${r.issue_number}`) {\n  throw new Error('Unexpected successful branch; not acknowledged');\n}\nreturn [{json:r}];"
+      },
+      "id": "7b84cbc3-93e2-4395-8620-f35c00f5c02c",
+      "name": "Select Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        176
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://api.github.com/repos/christofferka/KnowledgeBank-Factory/issues/{{ $json.issue_number }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "ea3bf5d4-b3bf-411b-bf84-9c299f69d35e",
+      "name": "Get Issue",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        176
+      ],
+      "credentials": {
+        "githubApi": {
+          "id": "ktZZbz1h3glVPHL7",
+          "name": "GitHub account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://api.github.com/repos/christofferka/KnowledgeBank-Factory/pulls",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "state",
+              "value": "all"
+            },
+            {
+              "name": "head",
+              "value": "=christofferka:issue-{{ $('Select Result').first().json.issue_number }}"
+            },
+            {
+              "name": "base",
+              "value": "main"
+            },
+            {
+              "name": "per_page",
+              "value": "100"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          },
+          "timeout": 10000
+        }
+      },
+      "id": "9d40141d-b6a0-4f68-a905-a5ff05cb72c7",
+      "name": "Get Matching PRs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        176
+      ],
+      "credentials": {
+        "githubApi": {
+          "id": "ktZZbz1h3glVPHL7",
+          "name": "GitHub account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "=https://api.github.com/repos/christofferka/KnowledgeBank-Factory/issues/{{ $('Select Result').first().json.issue_number }}/comments",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "per_page",
+              "value": "100"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          },
+          "timeout": 10000
+        }
+      },
+      "id": "d486725d-6f64-4501-9d8f-54bdc72c6099",
+      "name": "Get Result Comments",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        176
+      ],
+      "credentials": {
+        "githubApi": {
+          "id": "ktZZbz1h3glVPHL7",
+          "name": "GitHub account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Use only the selected result and trusted GitHub API responses.\nconst r = $('Select Result').first().json;\nconst issue = $('Get Issue').first().json;\nconst prs = $('Get Matching PRs').first().json.body;\nconst comments = $input.first().json.body;\nconst repo = 'christofferka/knowledgebank-factory';\nconst api = 'https://api.github.com/repos/christofferka/KnowledgeBank-Factory';\nconst states = ['Ideas','Refining','Ready for approval','Approved','Building','Waiting for you','Stuck','Your QA','Done'];\nif (!Array.isArray(prs) || !Array.isArray(comments)) throw new Error('Unexpected GitHub response');\nif (issue.number !== r.issue_number || issue.pull_request || issue.user?.login !== 'christofferka') {\n  throw new Error('Result does not belong to an eligible issue');\n}\nconst labels = (issue.labels || []).map(x => x.name);\nconst target = {done:'Your QA',question:'Waiting for you',stuck:'Stuck'}[r.status];\nconst marker = `<!-- factory-result:${encodeURIComponent(r.result_id)} -->`;\nconst text = (value, fallback) => (typeof value === 'string' && value.trim() ? value : value == null || value === '' ? fallback : JSON.stringify(value)).slice(0,12000);\nconst p = {result_id:r.result_id, issue_number:r.issue_number, status:r.status,\n  target, needs_pr:false, needs_comment:false, needs_label:false,\n  pr_method:'POST', pr_url:api+'/pulls', pr_body:{}, comment_body:'', labels:[]};\n// Never reopen a closed issue or undo a human's completed state.\nif (issue.state === 'closed' || labels.includes('Done')) return [{json:p}];\nif (!labels.includes('Building') && !labels.includes(target)) {\n  throw new Error(`Unexpected issue state for #${r.issue_number}: ${labels.join(', ')}; review before acknowledging`);\n}\nif (r.status === 'done') {\n  const matches = prs.filter(pr => pr.head?.ref === r.branch &&\n    pr.head?.repo?.full_name?.toLowerCase() === repo &&\n    pr.base?.repo?.full_name?.toLowerCase() === repo && pr.base?.ref === 'main');\n  const handled = matches.find(pr => typeof pr.body === 'string' && pr.body.includes(marker));\n  const open = matches.find(pr => pr.state === 'open');\n  const sections = [marker,'## Implementation summary',text(r.summary,'No summary supplied.'),\n    '## Runner-verified test results',text(r.test_results,'No test results supplied.')];\n  if (typeof r.agent_test_results === 'string' && r.agent_test_results.trim()) {\n    sections.push('## Agent-reported test results (unverified)', text(r.agent_test_results, ''));\n  }\n  if (r.flagged && Array.isArray(r.flag_reasons) && r.flag_reasons.length) {\n    sections.push('## \u26a0\ufe0f Flagged for review', r.flag_reasons.map(x => `- ${x}`).join('\\n'));\n  }\n  sections.push(`Duration: ${r.duration_seconds ?? 'unknown'} seconds.`, `Closes #${r.issue_number}`);\n  const body = sections.join('\\n\\n');\n  if (handled?.state === 'closed') {\n    // The human already reviewed this specific result. Do not create another PR.\n    p.target = 'Done';\n  } else if (open) {\n    if (!String(open.body || '').includes(marker)) {\n      p.needs_pr = true; p.pr_method = 'PATCH'; p.pr_url = api+'/pulls/'+open.number;\n      p.pr_body = {body:body};\n    }\n  } else {\n    p.needs_pr = true;\n    p.pr_body = {title: `#${r.issue_number}: ${issue.title}`.slice(0,240),head:r.branch,base:'main',body};\n  }\n} else {\n  const alreadyPosted = comments.some(c => c.user?.login === 'christofferka' && typeof c.body === 'string' && c.body.includes(marker));\n  p.needs_comment = !alreadyPosted;\n  if (r.status === 'question') {\n    p.comment_body = ['## Agent question',marker,text(r.question,'The runner returned no question text.'),'Please reply to this issue to continue.'].join('\\n\\n');\n  } else {\n    p.comment_body = ['## Agent stuck',marker,text(r.error,'The runner returned no error details.'),'Review the failure before retrying.'].join('\\n\\n');\n  }\n}\n// Preserve auxiliary labels such as Flagged, but replace all state labels.\nconst aux = labels.filter(l => !states.includes(l));\nif (r.flagged && !aux.includes('Flagged')) aux.push('Flagged');\np.labels = [...aux, p.target];\np.needs_label = labels.filter(l=>states.includes(l)).length !== 1 || !labels.includes(p.target);\nreturn [{json:p}];"
+      },
+      "id": "47303ff3-a058-4d8a-90ff-2f60626c6bd0",
+      "name": "Plan Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        176
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "3d8b4a24-6afc-4890-9362-0a19b2aa07e8",
+              "leftValue": "={{ $('Plan Result').first().json.needs_pr }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a2952c2d-d2c6-4b61-beb6-3c7bc611d75c",
+      "name": "Needs PR",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1680,
+        176
+      ]
+    },
+    {
+      "parameters": {
+        "method": "={{ $('Plan Result').first().json.pr_method }}",
+        "url": "={{ $('Plan Result').first().json.pr_url }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $('Plan Result').first().json.pr_body }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "41f2a986-9443-45c7-bb0d-d3d97d088978",
+      "name": "Create or Update PR",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1920,
+        0
+      ],
+      "credentials": {
+        "githubApi": {
+          "id": "ktZZbz1h3glVPHL7",
+          "name": "GitHub account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "0dcd8bfe-6d83-41a4-8a47-6e16fabce4b7",
+              "leftValue": "={{ $('Plan Result').first().json.needs_comment }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "11ee5a4b-2fae-42cf-a909-84eac56d9352",
+      "name": "Needs Comment",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2160,
+        176
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.github.com/repos/christofferka/KnowledgeBank-Factory/issues/{{ $('Plan Result').first().json.issue_number }}/comments",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { body: $('Plan Result').first().json.comment_body } }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "89873d39-8104-4cc0-98a1-55ea4d6e1d38",
+      "name": "Post Result Comment",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2400,
+        0
+      ],
+      "credentials": {
+        "githubApi": {
+          "id": "ktZZbz1h3glVPHL7",
+          "name": "GitHub account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "42d47c82-6387-45cc-bc99-83636512051e",
+              "leftValue": "={{ $('Plan Result').first().json.needs_label }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "4bda4445-bc1d-4e9b-ba45-08b9966a6373",
+      "name": "Needs Label Change",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2640,
+        176
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "=https://api.github.com/repos/christofferka/KnowledgeBank-Factory/issues/{{ $('Plan Result').first().json.issue_number }}/labels",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { labels: $('Plan Result').first().json.labels } }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          },
+          "timeout": 10000
+        }
+      },
+      "id": "75cd3879-b1f4-4ab3-ae1f-a807b27ede1e",
+      "name": "Update Issue State",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2880,
+        0
+      ],
+      "credentials": {
+        "githubApi": {
+          "id": "ktZZbz1h3glVPHL7",
+          "name": "GitHub account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=http://host.docker.internal:8000/results/{{ encodeURIComponent($('Plan Result').first().json.result_id) }}/ack",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          },
+          "timeout": 10000
+        }
+      },
+      "id": "118482c1-5373-43f3-944f-60368153060b",
+      "name": "Acknowledge Result",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3120,
+        176
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "K5xGpxzUMXjft61P",
+          "name": "KnowledgeBank Runner"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const p = $('Plan Result').first().json;\nconst ack = $input.first().json;\nif (!(ack.statusCode >= 200 && ack.statusCode < 300)) throw new Error('Acknowledgement failed');\nreturn [{json:{processed:true, issue_number:p.issue_number, status:p.status, result_id:p.result_id, target:p.target}}];"
+      },
+      "id": "12698519-d16c-4d78-b8c2-0ee8b6328d1a",
+      "name": "Confirm Processed",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3360,
+        176
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Results": {
+      "main": [
+        [
+          {
+            "node": "Select Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Select Result": {
+      "main": [
+        [
+          {
+            "node": "Get Issue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Issue": {
+      "main": [
+        [
+          {
+            "node": "Get Matching PRs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Matching PRs": {
+      "main": [
+        [
+          {
+            "node": "Get Result Comments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Result Comments": {
+      "main": [
+        [
+          {
+            "node": "Plan Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan Result": {
+      "main": [
+        [
+          {
+            "node": "Needs PR",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs PR": {
+      "main": [
+        [
+          {
+            "node": "Create or Update PR",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Needs Comment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create or Update PR": {
+      "main": [
+        [
+          {
+            "node": "Needs Comment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs Comment": {
+      "main": [
+        [
+          {
+            "node": "Post Result Comment",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Needs Label Change",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post Result Comment": {
+      "main": [
+        [
+          {
+            "node": "Needs Label Change",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs Label Change": {
+      "main": [
+        [
+          {
+            "node": "Update Issue State",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Acknowledge Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Issue State": {
+      "main": [
+        [
+          {
+            "node": "Acknowledge Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Acknowledge Result": {
+      "main": [
+        [
+          {
+            "node": "Confirm Processed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "4b517ed7-c126-4aa0-a16e-db7b8ac54767",
+  "meta": {
+    "instanceId": "239fa07ba003640a68b000fc973353240627f9ff95cfabb482babd49ac40fdf2"
+  },
+  "nodeGroups": [],
+  "id": "c5Dz0edRAnnI9huG",
+  "tags": []
+}
