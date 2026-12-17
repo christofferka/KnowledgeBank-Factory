@@ -31,4 +31,6 @@ Thumbs.db
 # Runner work directories (checkouts, logs)
 factory/runner/work/
 factory/runner/logs/
+factory/runner/results.json
+agent_result.json
 *.log
