@@ -1,0 +1,34 @@
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# SQLite databases produced by KnowledgeBank
+*.sqlite
+*.sqlite3
+*.db
+
+# Node / n8n local data
+node_modules/
+n8n_data/
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Runner work directories (checkouts, logs)
+factory/runner/work/
+factory/runner/logs/
+*.log
