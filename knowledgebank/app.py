@@ -2,9 +2,12 @@ import os
 import sqlite3
 from pathlib import Path
 
-from flask import Flask, render_template
+from flask import Flask, redirect, render_template, request, url_for
 
 DEFAULT_DB_PATH = Path(__file__).parent / "knowledgebank.sqlite"
+
+TITLE_MAX_LENGTH = 200
+CONTENT_PREVIEW_LENGTH = 150
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS articles (
@@ -22,6 +25,12 @@ def init_db(db_path: Path) -> None:
         conn.executescript(SCHEMA)
 
 
+def _connect(app: Flask) -> sqlite3.Connection:
+    conn = sqlite3.connect(app.config["DATABASE"])
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
 def create_app(db_path: str | os.PathLike | None = None) -> Flask:
     app = Flask(__name__)
 
@@ -35,7 +44,69 @@ def create_app(db_path: str | os.PathLike | None = None) -> Flask:
     def index():
         return render_template("index.html", title="KnowledgeBank")
 
+    @app.route("/articles")
+    def articles_index():
+        with _connect(app) as conn:
+            rows = conn.execute(
+                "SELECT id, title, content, created_at FROM articles "
+                "ORDER BY created_at DESC, id DESC"
+            ).fetchall()
+        articles = [
+            {
+                "id": row["id"],
+                "title": row["title"],
+                "preview": row["content"][:CONTENT_PREVIEW_LENGTH],
+            }
+            for row in rows
+        ]
+        return render_template("articles_index.html", articles=articles)
+
+    @app.route("/articles/new", methods=["GET"])
+    def articles_new():
+        return render_template(
+            "articles_new.html",
+            title_value="",
+            content_value="",
+            error=None,
+        )
+
+    @app.route("/articles", methods=["POST"])
+    def articles_create():
+        title = request.form.get("title", "")
+        content = request.form.get("content", "")
+
+        error = _validate(title, content)
+        if error is not None:
+            return (
+                render_template(
+                    "articles_new.html",
+                    title_value=title,
+                    content_value=content,
+                    error=error,
+                ),
+                400,
+            )
+
+        with _connect(app) as conn:
+            conn.execute(
+                "INSERT INTO articles (title, content) VALUES (?, ?)",
+                (title.strip(), content.strip()),
+            )
+            conn.commit()
+
+        return redirect(url_for("articles_index"))
+
     return app
+
+
+def _validate(title: str, content: str) -> str | None:
+    if not title.strip():
+        return "Title is required."
+    if not content.strip():
+        return "Content is required."
+    if len(title) > TITLE_MAX_LENGTH:
+        return f"Title must be at most {TITLE_MAX_LENGTH} characters."
+    return None
 
 
 if __name__ == "__main__":
