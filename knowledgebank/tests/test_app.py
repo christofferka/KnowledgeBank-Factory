@@ -38,3 +38,10 @@ def test_database_path_is_configurable(tmp_path):
     custom_path = tmp_path / "custom.sqlite"
     create_app(db_path=custom_path)
     assert custom_path.exists()
+
+
+def test_homepage_does_not_list_articles(client):
+    response = client.get("/")
+    body = response.data.lower()
+    assert b"<ul" not in body and b"<ol" not in body
+    assert b"<article" not in body
