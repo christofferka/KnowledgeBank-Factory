@@ -267,6 +267,35 @@ has no git credentials, no GitHub API access, and no outbound HTTP.
 - Push, merge, open PRs, read any token, reach the network via Claude's tool
   interface, or escape the work dir via `git` tricks.
 
+### Credential isolation (post-fix)
+
+The runner never writes the GitHub token into a remote URL. It talks to
+GitHub via `GIT_ASKPASS=scripts/git-askpass.sh` + a short-lived
+`RUNNER_GIT_TOKEN` env var that lives only for the `git` subprocess. As
+a result `work/issue-N/.git/config` contains `url = https://github.com/
+<owner>/<repo>.git` — no token. As a second line of defence, every
+container the runner starts has `--tmpfs /workspace/.git:size=1m,mode=755`
+so even a stale work dir cloned by the old code path is masked by an
+empty tmpfs inside the container. Verify with:
+
+```bash
+cd factory/runner
+.venv/bin/python scripts/check_credentials.py            # scan
+.venv/bin/python scripts/check_credentials.py --cleanup  # scan + rm leaky dirs
+```
+
+### Rotating a potentially exposed token
+
+If a token was previously stored in `.git/config` (pre-fix work dirs),
+treat it as exposed:
+
+1. GitHub → Settings → Developer settings → Personal access tokens →
+   find the token → **Revoke**.
+2. Generate a new token with `repo` scope.
+3. Update `factory/runner/.env`: `GITHUB_TOKEN=<new value>`.
+4. `cd factory/runner && .venv/bin/python scripts/check_credentials.py --cleanup`.
+5. Restart the runner. Subsequent clones leave no token in `.git/config`.
+
 **Residual risks.**
 - `Edit`/`Write` tools let the agent in principle write files anywhere
   inside `/workspace`. Since `/workspace` is a short-lived checkout owned by
