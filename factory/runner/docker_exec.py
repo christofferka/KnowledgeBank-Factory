@@ -68,6 +68,11 @@ def run_container(
         "--user", user,
         "--workdir", "/workspace",
         "-v", f"{work_dir}:/workspace",
+        # Shadow the host's .git/ with an ephemeral tmpfs so the container
+        # cannot read any Git metadata (including `.git/config` which used
+        # to contain the push token). The tmpfs is empty, small, and
+        # discarded when the container exits.
+        "--tmpfs", "/workspace/.git:size=1m,mode=755",
     ]
     for k, v in (env_extra or {}).items():
         cmd += ["-e", f"{k}={v}"]
