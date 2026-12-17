@@ -16,6 +16,9 @@ def isolated_env(tmp_path, monkeypatch):
     monkeypatch.setenv("ALLOWED_ISSUE_AUTHOR", "christofferka")
     monkeypatch.setenv("REQUIRED_LABEL", "Building")
     monkeypatch.setenv("AGENT_TIMEOUT_SECONDS", "1800")
+    monkeypatch.setenv("TEST_TIMEOUT_SECONDS", "300")
+    # Use the runner's own venv Python for validator pytest runs so tests have pytest available.
+    monkeypatch.setenv("VALIDATION_PYTHON", sys.executable)
     monkeypatch.setenv("RUNNER_WORK_DIR", str(tmp_path / "work"))
     monkeypatch.setenv("RUNNER_RESULTS_FILE", str(tmp_path / "results.json"))
 
@@ -24,7 +27,7 @@ def isolated_env(tmp_path, monkeypatch):
     importlib.reload(config)
 
     # modules that cached `config` values at import time
-    for mod_name in ("github_client", "git_ops", "agent", "storage", "worker", "app"):
+    for mod_name in ("github_client", "git_ops", "agent", "storage", "validator", "worker", "app"):
         if mod_name in sys.modules:
             importlib.reload(sys.modules[mod_name])
 

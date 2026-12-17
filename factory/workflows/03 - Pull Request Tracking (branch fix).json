@@ -1,0 +1,216 @@
+{
+  "name": "03 - Pull Request Tracking (branch fix)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "03228587-528c-40c0-9bbc-df2f51e03c14",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        1328,
+        528
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://api.github.com/repos/christofferka/KnowledgeBank-Factory/issues",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "state",
+              "value": "all"
+            },
+            {
+              "name": "creator",
+              "value": "christofferka"
+            },
+            {
+              "name": "sort",
+              "value": "updated"
+            },
+            {
+              "name": "direction",
+              "value": "desc"
+            },
+            {
+              "name": "per_page",
+              "value": "100"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "f3b66e4f-01ba-4d17-b77c-6df4e7df8e37",
+      "name": "Get Factory Issues",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1584,
+        528
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "githubApi": {
+          "id": "ktZZbz1h3glVPHL7",
+          "name": "GitHub account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://api.github.com/repos/christofferka/KnowledgeBank-Factory/pulls",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "state",
+              "value": "all"
+            },
+            {
+              "name": "sort",
+              "value": "updated"
+            },
+            {
+              "name": "direction",
+              "value": "desc"
+            },
+            {
+              "name": "per_page",
+              "value": "100"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "8a5055c3-c19b-486f-8d0e-6b80ceeb46d8",
+      "name": "Get Pull Requests",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1856,
+        528
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "credentials": {
+        "githubApi": {
+          "id": "ktZZbz1h3glVPHL7",
+          "name": "GitHub account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Normalize n8n HTTP response items and ignore empty placeholder items.\nconst rows = items => items.flatMap(({json}) =>\n  Array.isArray(json) ? json : Array.isArray(json.body) ? json.body : [json]\n);\nconst issues = rows($('Get Factory Issues').all());\nconst pulls = rows($input.all());\nconst repo = 'christofferka/knowledgebank-factory';\nconst owner = 'christofferka';\nconst states = ['Ideas', 'Refining', 'Ready for approval', 'Approved',\n  'Building', 'Waiting for you', 'Stuck', 'Your QA', 'Done'];\nconst changes = [];\n\nfor (const issue of issues) {\n  if (!Number.isInteger(issue.number) || issue.pull_request ||\n      issue.user?.login !== owner) continue;\n  const labels = (issue.labels || []).map(label => label.name);\n  if (!labels.some(label => states.includes(label))) continue;\n  if (labels.includes('Done')) continue;\n\n  // Match only pull requests from our own repository, issue-N -> main.\n  const matches = pulls.filter(pr =>\n    (pr.head?.ref === `issue-${issue.number}` || pr.head?.ref?.startsWith(`issue-${issue.number}-`)) &&\n    pr.head?.repo?.full_name?.toLowerCase() === repo &&\n    pr.base?.repo?.full_name?.toLowerCase() === repo &&\n    pr.base?.ref === 'main'\n  ).sort((a,b) => b.number - a.number);\n  const pr = matches[0];\n  let next = null;\n\n  if (issue.state === 'closed') {\n    next = 'Done';\n  } else if (labels.includes('Your QA') && pr?.state === 'closed') {\n    next = 'Done';\n  } else if (labels.includes('Building') && pr?.state === 'open') {\n    next = 'Your QA';\n  } else if (labels.includes('Building') && pr?.state === 'closed' &&\n             pr.closed_at && Date.parse(pr.closed_at) >= Date.parse(issue.updated_at)) {\n    // A PR may be opened and closed between polling intervals.\n    next = 'Done';\n  }\n  if (!next) continue;\n  // Preserve non-state labels (e.g. Flagged).\n  changes.push({json: {\n    number: issue.number,\n    next_state: next,\n    labels: [...labels.filter(label => !states.includes(label)), next],\n    pull_request: pr?.number ?? null\n  }});\n}\nreturn changes;"
+      },
+      "id": "86788c06-6971-4b99-9926-799ee07342b7",
+      "name": "Determine State Changes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2112,
+        528
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "=https://api.github.com/repos/christofferka/KnowledgeBank-Factory/issues/{{ $json.number }}/labels",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { labels: $json.labels } }}",
+        "options": {}
+      },
+      "id": "8ca027b4-1a51-4221-891a-ea2a8f49bbc2",
+      "name": "Update Issue State",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2368,
+        528
+      ],
+      "credentials": {
+        "githubApi": {
+          "id": "ktZZbz1h3glVPHL7",
+          "name": "GitHub account 2"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get Factory Issues",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Factory Issues": {
+      "main": [
+        [
+          {
+            "node": "Get Pull Requests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Pull Requests": {
+      "main": [
+        [
+          {
+            "node": "Determine State Changes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Determine State Changes": {
+      "main": [
+        [
+          {
+            "node": "Update Issue State",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "8138b1d9-bfab-4f8f-95cb-d5f8f2f9f6b0",
+  "meta": {
+    "instanceId": "239fa07ba003640a68b000fc973353240627f9ff95cfabb482babd49ac40fdf2"
+  },
+  "nodeGroups": [],
+  "id": "RLbzdghNKpEoqjCM",
+  "tags": []
+}
