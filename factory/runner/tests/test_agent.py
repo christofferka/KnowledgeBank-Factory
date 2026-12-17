@@ -11,6 +11,7 @@ class _FakeProc:
         self._write_result = write_result
         self._raise_timeout = raise_timeout
         self.pid = 999999  # not a real pid; killpg is monkeypatched out
+        self.returncode = 0
 
     def communicate(self, timeout=None):
         if self._raise_timeout:

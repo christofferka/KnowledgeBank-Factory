@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 
 import config
+import docker_exec
 
 RESULT_FILENAME = "agent_result.json"
 
@@ -59,7 +60,7 @@ def _sanitize_env() -> dict:
     return {k: v for k, v in os.environ.items() if k not in blocked}
 
 
-def _build_cmd(prompt: str) -> list[str]:
+def _build_local_cmd(prompt: str) -> list[str]:
     return [
         config.CLAUDE_BIN,
         "-p", prompt,
@@ -84,6 +85,75 @@ def _parse_result_file(path: Path) -> tuple[dict | None, str | None]:
     return data, None
 
 
+def _run_local(work_dir: Path, prompt: str) -> dict:
+    """Legacy path: invoke the host's `claude` binary directly. Only used in
+    unit tests and local development when DOCKER_AGENT_IMAGE is unset."""
+    cmd = _build_local_cmd(prompt)
+    start = time.time()
+    proc = subprocess.Popen(
+        cmd, cwd=str(work_dir),
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        env=_sanitize_env(),
+        start_new_session=True,
+    )
+    timed_out = False
+    try:
+        stdout, stderr = proc.communicate(timeout=config.AGENT_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        try:
+            stdout, stderr = proc.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            stdout, stderr = proc.communicate()
+    return {
+        "exit_code": proc.returncode,
+        "stdout": stdout.decode(errors="replace") if stdout else "",
+        "stderr": stderr.decode(errors="replace") if stderr else "",
+        "duration_seconds": int(time.time() - start),
+        "timed_out": timed_out,
+    }
+
+
+def _run_in_docker(work_dir: Path, prompt: str) -> dict:
+    """Run Claude Code inside an isolated container with egress only via
+    the restricted proxy. GITHUB_TOKEN / RUNNER_TOKEN are **not** forwarded.
+    """
+    docker_exec.ensure_network(config.DOCKER_AGENT_NETWORK, internal=True)
+    env_extra = {
+        "HTTPS_PROXY": f"http://{config.DOCKER_PROXY_HOST}:{config.DOCKER_PROXY_PORT}",
+        "HTTP_PROXY": f"http://{config.DOCKER_PROXY_HOST}:{config.DOCKER_PROXY_PORT}",
+        "NO_PROXY": "localhost,127.0.0.1",
+    }
+    if config.ANTHROPIC_API_KEY:
+        env_extra["ANTHROPIC_API_KEY"] = config.ANTHROPIC_API_KEY
+    command = [
+        "claude",
+        "-p", prompt,
+        "--bare",
+        "--permission-mode", "acceptEdits",
+        "--allowedTools", ALLOWED_TOOLS,
+        "--disallowedTools", DISALLOWED_TOOLS,
+        "--output-format", "text",
+    ]
+    return docker_exec.run_container(
+        image=config.DOCKER_AGENT_IMAGE,
+        command=command,
+        work_dir=work_dir,
+        timeout_seconds=config.AGENT_TIMEOUT_SECONDS,
+        network=config.DOCKER_AGENT_NETWORK,
+        env_extra=env_extra,
+        name_prefix="kbf-agent",
+    )
+
+
 def run_agent(
     work_dir: Path,
     issue_number: int,
@@ -103,41 +173,16 @@ def run_agent(
         result_filename=RESULT_FILENAME,
     )
 
-    cmd = _build_cmd(prompt)
+    if config.DOCKER_AGENT_IMAGE:
+        exec_result = _run_in_docker(work_dir, prompt)
+    else:
+        exec_result = _run_local(work_dir, prompt)
 
-    start = time.time()
-    proc = subprocess.Popen(
-        cmd,
-        cwd=str(work_dir),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        env=_sanitize_env(),
-        start_new_session=True,
-    )
+    duration = exec_result["duration_seconds"]
+    stdout_s = exec_result["stdout"]
+    stderr_s = exec_result["stderr"]
 
-    timed_out = False
-    try:
-        stdout, stderr = proc.communicate(timeout=config.AGENT_TIMEOUT_SECONDS)
-    except subprocess.TimeoutExpired:
-        timed_out = True
-        try:
-            os.killpg(proc.pid, signal.SIGTERM)
-        except ProcessLookupError:
-            pass
-        try:
-            stdout, stderr = proc.communicate(timeout=10)
-        except subprocess.TimeoutExpired:
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            stdout, stderr = proc.communicate()
-
-    duration = int(time.time() - start)
-    stdout_s = stdout.decode(errors="replace") if stdout else ""
-    stderr_s = stderr.decode(errors="replace") if stderr else ""
-
-    if timed_out:
+    if exec_result["timed_out"]:
         return {
             "status": "stuck",
             "summary": None,

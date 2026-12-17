@@ -4,6 +4,7 @@ import uuid
 import agent
 import config
 import git_ops
+import metrics
 import storage
 import validator
 
@@ -43,6 +44,13 @@ def _record(task: dict, branch: str, status: str, **fields) -> None:
         "flag_reasons": fields.get("flag_reasons", []),
         "agent_test_results": fields.get("agent_test_results"),
     })
+    metrics.record_event(
+        issue_number=task["issue_number"],
+        outcome=status,
+        duration_seconds=fields.get("duration_seconds", 0),
+        flagged=fields.get("flagged", False),
+        validation=fields.get("validation", "not_run"),
+    )
 
 
 def _execute(task: dict) -> None:
@@ -127,6 +135,7 @@ def _execute(task: dict) -> None:
                 flag_reasons=flag_reasons,
                 error=f"pytest timed out after {config.TEST_TIMEOUT_SECONDS}s",
                 duration_seconds=duration,
+                validation="failed",
             )
             return
 
@@ -140,6 +149,7 @@ def _execute(task: dict) -> None:
                 flag_reasons=flag_reasons,
                 error="pytest collected no tests",
                 duration_seconds=duration,
+                validation="failed",
             )
             return
 
@@ -153,6 +163,7 @@ def _execute(task: dict) -> None:
                 flag_reasons=flag_reasons,
                 error=f"pytest failed (exit code {pytest_result['exit_code']})",
                 duration_seconds=duration,
+                validation="failed",
             )
             return
 
@@ -168,6 +179,7 @@ def _execute(task: dict) -> None:
                 flag_reasons=flag_reasons,
                 error=f"commit/push failed: {exc}",
                 duration_seconds=duration,
+                validation="passed",
             )
             return
 
@@ -179,6 +191,7 @@ def _execute(task: dict) -> None:
             flagged=flagged,
             flag_reasons=flag_reasons,
             duration_seconds=duration,
+            validation="passed",
         )
     finally:
         with _state_lock:

@@ -32,5 +32,6 @@ Thumbs.db
 factory/runner/work/
 factory/runner/logs/
 factory/runner/results.json
+factory/runner/metrics.json
 agent_result.json
 *.log

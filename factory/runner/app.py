@@ -4,6 +4,7 @@ from pydantic import BaseModel
 
 import config
 import github_client
+import metrics
 import storage
 import worker
 
@@ -55,3 +56,9 @@ def ack_result(result_id: str, x_runner_token: str | None = Header(default=None)
     if not storage.ack(result_id):
         raise HTTPException(status_code=404, detail="Result not found")
     return {"acknowledged": True}
+
+
+@app.get("/metrics")
+def get_metrics(x_runner_token: str | None = Header(default=None)):
+    _require_token(x_runner_token)
+    return metrics.summary()

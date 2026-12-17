@@ -1,0 +1,28 @@
+# Starts the egress proxy and creates the internal network the runner
+# attaches short-lived agent containers to.
+# Usage:
+#   docker compose -f factory/runner/docker/docker-compose.yml up -d proxy
+services:
+  proxy:
+    image: dannydirect/tinyproxy:latest
+    container_name: kbf-agent-proxy
+    restart: unless-stopped
+    volumes:
+      - ./proxy/tinyproxy.conf:/etc/tinyproxy/tinyproxy.conf
+      - ./proxy/filter.txt:/etc/tinyproxy/filter.txt:ro
+    networks:
+      - agent-net
+      - proxy-egress
+    # Skip the image's sed-editing wrapper script; run tinyproxy with our
+    # config in the foreground. -d keeps it attached, -c points at our file.
+    entrypoint: ["tinyproxy"]
+    command: ["-d", "-c", "/etc/tinyproxy/tinyproxy.conf"]
+
+networks:
+  agent-net:
+    name: kbf-agent-net
+    driver: bridge
+    internal: true
+  proxy-egress:
+    name: kbf-proxy-egress
+    driver: bridge

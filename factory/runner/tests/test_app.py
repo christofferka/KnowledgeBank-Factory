@@ -88,3 +88,21 @@ def test_ack_unknown_returns_404(monkeypatch):
     client = _client(monkeypatch)
     r = client.post("/results/missing/ack", headers={"X-Runner-Token": "test-token"})
     assert r.status_code == 404
+
+
+def test_metrics_requires_token(monkeypatch):
+    client = _client(monkeypatch)
+    assert client.get("/metrics").status_code == 401
+
+
+def test_metrics_returns_summary(monkeypatch):
+    import metrics
+    metrics.record_event(issue_number=1, outcome="done",
+                         duration_seconds=5, flagged=False, validation="passed")
+    client = _client(monkeypatch)
+    r = client.get("/metrics", headers={"X-Runner-Token": "test-token"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["total_attempts"] == 1
+    assert body["successful_executions"] == 1
+    assert "note" in body
