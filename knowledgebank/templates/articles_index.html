@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Articles — KnowledgeBank</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <main>
+        <h1>Articles</h1>
+        <p><a href="{{ url_for('articles_new') }}">Create a new article</a></p>
+        {% if articles %}
+        <ul class="article-list">
+            {% for article in articles %}
+            <li class="article">
+                <h2>{{ article.title }}</h2>
+                <p class="preview">{{ article.preview }}</p>
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <p class="empty">No articles yet.</p>
+        {% endif %}
+    </main>
+</body>
+</html>
