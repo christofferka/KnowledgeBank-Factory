@@ -55,6 +55,16 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
+### Build the Docker images and start the proxy
+
+```bash
+cd factory/runner/docker
+docker build -f agent.Dockerfile -t knowledgebank-agent:latest .
+docker build -f validator.Dockerfile -t knowledgebank-validator:latest .
+docker compose up -d       # starts kbf-agent-proxy and creates kbf-agent-net
+docker ps --filter name=kbf-agent-proxy    # should show Up
+```
+
 ## Configure
 
 ```bash
@@ -111,6 +121,9 @@ curl -H "X-Runner-Token: $T" http://localhost:8000/results
 curl -X POST \
   -H "X-Runner-Token: $T" \
   http://localhost:8000/results/<result_id>/ack
+
+# metrics summary
+curl -H "X-Runner-Token: $T" http://localhost:8000/metrics
 ```
 
 ## Run the tests
@@ -123,6 +136,63 @@ pytest -v
 
 Tests mock the Claude CLI and all Git operations; no network or real agent
 execution happens during the test run.
+
+## Docker isolation (Advanced)
+
+When `DOCKER_AGENT_IMAGE` and `DOCKER_VALIDATOR_IMAGE` are set, the runner
+executes the agent and the pytest validator in short-lived containers
+instead of invoking local binaries.
+
+- **Agent container** (`knowledgebank-agent:latest`) runs non-root (`uid
+  1000`) on the internal network `kbf-agent-net`, which has no external
+  gateway. Its only route out is `HTTPS_PROXY=http://kbf-agent-proxy:8888`,
+  a `tinyproxy` container whose filter list permits exactly one hostname:
+  `api.anthropic.com`.
+- **Validator container** (`knowledgebank-validator:latest`) runs
+  `--network none`, with no `ANTHROPIC_API_KEY`, no `GITHUB_TOKEN`, no
+  `RUNNER_TOKEN`. It can only read and write the mounted workspace.
+- **Mount surface**: only `work/issue-N/` is bind-mounted into
+  `/workspace`. No source outside the task work dir is exposed. The
+  Docker socket is never mounted. Git stays entirely in the runner process.
+- **Cleanup**: `docker run --rm` deletes the container after exit. On
+  timeout the runner issues `docker kill <name>` which triggers the same
+  removal.
+
+### Verified behaviour (`docker compose up` + ad-hoc probes)
+
+Six integration probes run against the images and the proxy network:
+
+| # | Probe | Expectation | Observed |
+|---|-------|-------------|----------|
+| 1 | `curl https://api.anthropic.com` via proxy | reaches Anthropic (fake key → 401) | **HTTP 401** ✓ |
+| 2 | `curl https://www.google.com` via proxy | proxy filter denies | **HTTP 403** ✓ |
+| 3 | `curl https://www.google.com` direct on `kbf-agent-net` | no DNS / no route | **DNS failure** ✓ |
+| 4 | `grep host user /etc/passwd` inside container | host passwd not visible | **"host user not visible"** ✓ |
+| 5 | `id` in both images | non-root uid 1000 | **uid=1000(agent) / uid=1000(validator)** ✓ |
+| 6 | `GITHUB_TOKEN=secret docker run …` | token not inherited into container | **GITHUB_TOKEN=\<unset\>** ✓ |
+
+Real Claude API calls were not exercised in CI — that requires a real
+`ANTHROPIC_API_KEY`. Probe #1 proves the *network path* works.
+
+## Metrics (Advanced)
+
+`GET /metrics` (requires `X-Runner-Token`) returns a JSON summary computed
+from an append-only event log at `RUNNER_METRICS_FILE`. One event is written
+per task attempt, independent of commit success. The log survives runner
+restarts.
+
+Fields:
+
+- `total_attempts`, `total_unique_tasks_attempted`
+- `successful_executions`, `unique_tasks_completed_successfully`
+- `tasks_successful_on_first_attempt`
+- `questions`, `stuck`, `flagged`
+- `total_execution_time_seconds`,
+  `average_execution_time_per_attempt_seconds`,
+  `average_execution_time_per_task_seconds`
+- `independent_validation` → `{passed, failed, not_run}`
+- `note`: explicit statement that *merged by human* is tracked in GitHub,
+  not here. "Successful execution" means the runner validated and pushed.
 
 ## The factory loop
 
@@ -198,22 +268,23 @@ has no git credentials, no GitHub API access, and no outbound HTTP.
   interface, or escape the work dir via `git` tricks.
 
 **Residual risks.**
-- `Edit`/`Write` tools let the agent in principle target absolute paths
-  outside the work dir. We mitigate by prompt and cwd only, not by a hard
-  sandbox — acceptable for an exam, not for production.
-- `results.json` uses an in-process lock; a crash between read and write
-  could corrupt the file. Easy to repair by hand, cheap for the exam scope.
+- `Edit`/`Write` tools let the agent in principle write files anywhere
+  inside `/workspace`. Since `/workspace` is a short-lived checkout owned by
+  the runner, the blast radius is one task's work dir — not the host.
+- `results.json` and `metrics.json` use in-process locks; a crash between
+  read and write could corrupt a file. Easy to repair by hand.
 - No audit log of API calls; a reverse proxy would add that if needed.
-- **Independent validation executes untrusted tests locally.** The runner
-  reduces one risk (an agent lying about test results) by taking on another
-  (running the agent's test code in the runner's user context). No
-  container isolation is provided. Mitigations: `GITHUB_TOKEN` /
-  `RUNNER_TOKEN` are stripped from the pytest subprocess env, the pytest
-  command is fixed (`python -m pytest knowledgebank/tests/ -v`) and not
-  supplied by the agent, and the subprocess is bounded by
-  `TEST_TIMEOUT_SECONDS` and its own process group. For production use,
-  the validator should run in a disposable Docker container or a sandbox
-  such as `firejail`.
+- **The restricted proxy restricts destinations, not credentials.** HTTPS
+  CONNECT tunnels are opaque TCP, so the proxy cannot inject the
+  `ANTHROPIC_API_KEY` after the fact — the key must live in the agent
+  container's env. A compromised agent can exfiltrate the key *to Anthropic*
+  but not to anywhere else.
+- **Validator container has no network** (`--network none`), no Anthropic
+  key, no GitHub token, no runner token — a hostile pytest file cannot
+  phone home. It can still consume CPU/disk inside the container until the
+  bounded timeout fires.
+- The Docker socket is **never** mounted. The agent cannot start its own
+  containers or escape to the host via `docker.sock`.
 
 ## Limitations
 

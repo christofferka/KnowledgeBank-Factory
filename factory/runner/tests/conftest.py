@@ -21,13 +21,17 @@ def isolated_env(tmp_path, monkeypatch):
     monkeypatch.setenv("VALIDATION_PYTHON", sys.executable)
     monkeypatch.setenv("RUNNER_WORK_DIR", str(tmp_path / "work"))
     monkeypatch.setenv("RUNNER_RESULTS_FILE", str(tmp_path / "results.json"))
+    monkeypatch.setenv("RUNNER_METRICS_FILE", str(tmp_path / "metrics.json"))
+    # Clear docker toggles so unit tests use the local paths by default.
+    monkeypatch.delenv("DOCKER_AGENT_IMAGE", raising=False)
+    monkeypatch.delenv("DOCKER_VALIDATOR_IMAGE", raising=False)
 
     import importlib
     import config
     importlib.reload(config)
 
     # modules that cached `config` values at import time
-    for mod_name in ("github_client", "git_ops", "agent", "storage", "validator", "worker", "app"):
+    for mod_name in ("github_client", "git_ops", "docker_exec", "agent", "storage", "validator", "metrics", "worker", "app"):
         if mod_name in sys.modules:
             importlib.reload(sys.modules[mod_name])
 

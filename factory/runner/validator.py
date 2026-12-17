@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 import config
+import docker_exec
 
 RUNTIME_EXCLUDE = (
     "agent_result.json",
@@ -95,25 +96,17 @@ def _format_pytest_result(exit_code: int, stdout: str, stderr: str,
     return "\n".join(parts)
 
 
-def run_pytest(work_dir: Path) -> dict:
-    """Run pytest on knowledgebank/tests/ with a bounded timeout.
-
-    Returns a dict with exit_code, stdout, stderr, duration_seconds, timed_out
-    and a pre-formatted 'report' field suitable for storing on the result.
-    """
-    python = config.VALIDATION_PYTHON
-    cmd = [python, "-m", "pytest", "knowledgebank/tests/", "-v", "--tb=short"]
-
+def _run_pytest_local(work_dir: Path) -> dict:
+    """Legacy path: pytest on the host via the configured Python. Used by
+    the unit test suite and when DOCKER_VALIDATOR_IMAGE is unset."""
+    cmd = [config.VALIDATION_PYTHON, "-m", "pytest", "knowledgebank/tests/", "-v", "--tb=short"]
     start = time.time()
     proc = subprocess.Popen(
-        cmd,
-        cwd=str(work_dir),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        cmd, cwd=str(work_dir),
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         env=_sanitize_env(),
         start_new_session=True,
     )
-
     timed_out = False
     try:
         stdout, stderr = proc.communicate(timeout=config.TEST_TIMEOUT_SECONDS)
@@ -131,17 +124,45 @@ def run_pytest(work_dir: Path) -> dict:
             except ProcessLookupError:
                 pass
             stdout, stderr = proc.communicate()
-
-    duration = int(time.time() - start)
-    out_s = stdout.decode(errors="replace") if stdout else ""
-    err_s = stderr.decode(errors="replace") if stderr else ""
-    exit_code = -1 if timed_out else proc.returncode
-
     return {
-        "exit_code": exit_code,
-        "stdout": out_s,
-        "stderr": err_s,
-        "duration_seconds": duration,
+        "exit_code": -1 if timed_out else proc.returncode,
+        "stdout": stdout.decode(errors="replace") if stdout else "",
+        "stderr": stderr.decode(errors="replace") if stderr else "",
+        "duration_seconds": int(time.time() - start),
         "timed_out": timed_out,
-        "report": _format_pytest_result(exit_code, out_s, err_s, duration, timed_out),
     }
+
+
+def _run_pytest_docker(work_dir: Path) -> dict:
+    """Run pytest in a container with no network and no secrets.
+
+    `--network none` is the actual sandbox — the agent's tests cannot
+    reach out even if they tried.
+    """
+    return docker_exec.run_container(
+        image=config.DOCKER_VALIDATOR_IMAGE,
+        command=["python", "-m", "pytest", "knowledgebank/tests/", "-v", "--tb=short"],
+        work_dir=work_dir,
+        timeout_seconds=config.TEST_TIMEOUT_SECONDS,
+        network="none",
+        env_extra=None,
+        name_prefix="kbf-validator",
+    )
+
+
+def run_pytest(work_dir: Path) -> dict:
+    """Run pytest on knowledgebank/tests/ with a bounded timeout.
+
+    Returns a dict with exit_code, stdout, stderr, duration_seconds, timed_out
+    and a pre-formatted 'report' field suitable for storing on the result.
+    """
+    if config.DOCKER_VALIDATOR_IMAGE:
+        res = _run_pytest_docker(work_dir)
+    else:
+        res = _run_pytest_local(work_dir)
+
+    res["report"] = _format_pytest_result(
+        res["exit_code"], res["stdout"], res["stderr"],
+        res["duration_seconds"], res["timed_out"],
+    )
+    return res
