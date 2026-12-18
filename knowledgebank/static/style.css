@@ -47,6 +47,17 @@ h1 {
     border-radius: 4px;
 }
 
+.actions {
+    margin-top: 0.5rem;
+    display: flex;
+    gap: 0.75rem;
+    align-items: center;
+}
+
+.actions form {
+    margin: 0;
+}
+
 .error {
     color: #a00;
     background: #fee;
