@@ -45,9 +45,23 @@ def _migrate_add_category_column(conn: sqlite3.Connection) -> None:
         conn.commit()
 
 
+def _casefold_contains(text: str | None, term: str | None) -> bool:
+    """True if term is a substring of text, ignoring case.
+
+    Registered as a custom SQLite function for article search. casefold()
+    also handles Danish letters (Æ/æ, Ø/ø, Å/å), which SQLite's LOWER()
+    and LIKE do not. The term is compared as plain text, so "%" and "_"
+    are never treated as wildcards.
+    """
+    if text is None or term is None:
+        return False
+    return term.casefold() in text.casefold()
+
+
 def _connect(app: Flask) -> sqlite3.Connection:
     conn = sqlite3.connect(app.config["DATABASE"])
     conn.row_factory = sqlite3.Row
+    conn.create_function("casefold_contains", 2, _casefold_contains)
     return conn
 
 
@@ -68,17 +82,10 @@ def create_app(db_path: str | os.PathLike | None = None) -> Flask:
     def articles_index():
         # ?category=<id> filters; a missing/empty value means "All categories".
         selected_category = request.args.get("category", type=int)
+        # ?q=<text> searches title and content; empty/whitespace = no search.
+        search_term = request.args.get("q", "").strip()
 
-        query = (
-            "SELECT a.id, a.title, a.content, c.name AS category_name "
-            "FROM articles a LEFT JOIN categories c ON a.category_id = c.id "
-        )
-        params: tuple = ()
-        if selected_category is not None:
-            query += "WHERE a.category_id = ? "
-            params = (selected_category,)
-        query += "ORDER BY a.created_at DESC, a.id DESC"
-
+        query, params = _build_articles_query(selected_category, search_term)
         with _connect(app) as conn:
             rows = conn.execute(query, params).fetchall()
         articles = [
@@ -95,6 +102,7 @@ def create_app(db_path: str | os.PathLike | None = None) -> Flask:
             articles=articles,
             categories=_get_categories(app),
             selected_category=selected_category,
+            search_term=search_term,
         )
 
     @app.route("/articles/new", methods=["GET"])
@@ -232,6 +240,35 @@ def create_app(db_path: str | os.PathLike | None = None) -> Flask:
         return redirect(url_for("categories_index"))
 
     return app
+
+
+def _build_articles_query(
+    category_id: int | None, search_term: str
+) -> tuple[str, tuple]:
+    """Build the parameterized SQL for the article overview.
+
+    Category filter and search term are combined with AND. User input is
+    only passed as "?" parameters, never inserted into the SQL string.
+    """
+    conditions: list[str] = []
+    params: list = []
+    if category_id is not None:
+        conditions.append("a.category_id = ?")
+        params.append(category_id)
+    if search_term:
+        conditions.append(
+            "(casefold_contains(a.title, ?) OR casefold_contains(a.content, ?))"
+        )
+        params.extend([search_term, search_term])
+
+    query = (
+        "SELECT a.id, a.title, a.content, c.name AS category_name "
+        "FROM articles a LEFT JOIN categories c ON a.category_id = c.id "
+    )
+    if conditions:
+        query += "WHERE " + " AND ".join(conditions) + " "
+    query += "ORDER BY a.created_at DESC, a.id DESC"
+    return query, tuple(params)
 
 
 def _get_article_or_404(app: Flask, article_id: int) -> sqlite3.Row:

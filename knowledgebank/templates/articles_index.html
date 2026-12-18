@@ -20,6 +20,8 @@
                 <option value="{{ category.id }}"{% if category.id == selected_category %} selected{% endif %}>{{ category.name }}</option>
                 {% endfor %}
             </select>
+            <label for="q">Search</label>
+            <input type="search" id="q" name="q" value="{{ search_term }}">
             <button type="submit">Filter</button>
         </form>
         {% if articles %}
@@ -39,6 +41,8 @@
             </li>
             {% endfor %}
         </ul>
+        {% elif search_term %}
+        <p class="empty">No articles found</p>
         {% else %}
         <p class="empty">No articles yet.</p>
         {% endif %}
