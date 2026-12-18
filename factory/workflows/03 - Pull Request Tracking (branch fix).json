@@ -64,8 +64,8 @@
       "alwaysOutputData": true,
       "credentials": {
         "githubApi": {
-          "id": "ktZZbz1h3glVPHL7",
-          "name": "GitHub account 2"
+          "id": "aAuHPXeaBzV27E8a",
+          "name": "GitHub account"
         }
       }
     },
@@ -109,8 +109,8 @@
       "executeOnce": true,
       "credentials": {
         "githubApi": {
-          "id": "ktZZbz1h3glVPHL7",
-          "name": "GitHub account 2"
+          "id": "aAuHPXeaBzV27E8a",
+          "name": "GitHub account"
         }
       }
     },
@@ -148,8 +148,8 @@
       ],
       "credentials": {
         "githubApi": {
-          "id": "ktZZbz1h3glVPHL7",
-          "name": "GitHub account 2"
+          "id": "aAuHPXeaBzV27E8a",
+          "name": "GitHub account"
         }
       }
     }
@@ -206,7 +206,7 @@
     "executionOrder": "v1",
     "binaryMode": "separate"
   },
-  "versionId": "8138b1d9-bfab-4f8f-95cb-d5f8f2f9f6b0",
+  "versionId": "3b57f065-6d04-42ef-ae64-a3aafd6afe0e",
   "meta": {
     "instanceId": "239fa07ba003640a68b000fc973353240627f9ff95cfabb482babd49ac40fdf2"
   },

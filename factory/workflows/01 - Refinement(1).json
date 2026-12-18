@@ -59,8 +59,8 @@
       "name": "Get Ideas",
       "credentials": {
         "githubApi": {
-          "id": "ktZZbz1h3glVPHL7",
-          "name": "GitHub account 2"
+          "id": "aAuHPXeaBzV27E8a",
+          "name": "GitHub account"
         }
       }
     },
@@ -85,8 +85,8 @@
       "name": "Set Refining",
       "credentials": {
         "githubApi": {
-          "id": "ktZZbz1h3glVPHL7",
-          "name": "GitHub account 2"
+          "id": "aAuHPXeaBzV27E8a",
+          "name": "GitHub account"
         }
       }
     },
@@ -151,8 +151,8 @@
       "name": "Post Specification",
       "credentials": {
         "githubApi": {
-          "id": "ktZZbz1h3glVPHL7",
-          "name": "GitHub account 2"
+          "id": "aAuHPXeaBzV27E8a",
+          "name": "GitHub account"
         }
       }
     },
@@ -177,8 +177,8 @@
       "name": "Set Ready for approval",
       "credentials": {
         "githubApi": {
-          "id": "ktZZbz1h3glVPHL7",
-          "name": "GitHub account 2"
+          "id": "aAuHPXeaBzV27E8a",
+          "name": "GitHub account"
         }
       }
     },
@@ -216,8 +216,8 @@
       "name": "Get Ready Issues",
       "credentials": {
         "githubApi": {
-          "id": "ktZZbz1h3glVPHL7",
-          "name": "GitHub account 2"
+          "id": "aAuHPXeaBzV27E8a",
+          "name": "GitHub account"
         }
       }
     },
@@ -238,8 +238,8 @@
       "name": "Get Comments",
       "credentials": {
         "githubApi": {
-          "id": "ktZZbz1h3glVPHL7",
-          "name": "GitHub account 2"
+          "id": "aAuHPXeaBzV27E8a",
+          "name": "GitHub account"
         }
       }
     },
@@ -277,8 +277,8 @@
       "name": "Set Refining (Revision)",
       "credentials": {
         "githubApi": {
-          "id": "ktZZbz1h3glVPHL7",
-          "name": "GitHub account 2"
+          "id": "aAuHPXeaBzV27E8a",
+          "name": "GitHub account"
         }
       }
     },
@@ -328,8 +328,8 @@
       "name": "Post Revised Specification",
       "credentials": {
         "githubApi": {
-          "id": "ktZZbz1h3glVPHL7",
-          "name": "GitHub account 2"
+          "id": "aAuHPXeaBzV27E8a",
+          "name": "GitHub account"
         }
       }
     },
@@ -354,8 +354,8 @@
       "name": "Set Ready for approval (Revision)",
       "credentials": {
         "githubApi": {
-          "id": "ktZZbz1h3glVPHL7",
-          "name": "GitHub account 2"
+          "id": "aAuHPXeaBzV27E8a",
+          "name": "GitHub account"
         }
       }
     },
@@ -531,7 +531,7 @@
     "executionOrder": "v1",
     "binaryMode": "separate"
   },
-  "versionId": "06a21efc-4a4c-4803-92c1-be8d3bba0bf5",
+  "versionId": "1a9c8df7-5bae-4f7a-a316-39f7d4135cd7",
   "meta": {
     "templateCredsSetupCompleted": true,
     "instanceId": "239fa07ba003640a68b000fc973353240627f9ff95cfabb482babd49ac40fdf2"
