@@ -15,6 +15,13 @@
             <li class="article">
                 <h2>{{ article.title }}</h2>
                 <p class="preview">{{ article.preview }}</p>
+                <div class="actions">
+                    <a href="{{ url_for('articles_edit', article_id=article.id) }}">Edit</a>
+                    <form method="post" action="{{ url_for('articles_delete', article_id=article.id) }}"
+                          onsubmit="return confirm('Delete this article? This cannot be undone.');">
+                        <button type="submit">Delete</button>
+                    </form>
+                </div>
             </li>
             {% endfor %}
         </ul>

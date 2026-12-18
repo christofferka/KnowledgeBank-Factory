@@ -2,7 +2,7 @@ import os
 import sqlite3
 from pathlib import Path
 
-from flask import Flask, redirect, render_template, request, url_for
+from flask import Flask, abort, redirect, render_template, request, url_for
 
 DEFAULT_DB_PATH = Path(__file__).parent / "knowledgebank.sqlite"
 
@@ -96,7 +96,67 @@ def create_app(db_path: str | os.PathLike | None = None) -> Flask:
 
         return redirect(url_for("articles_index"))
 
+    @app.route("/articles/<int:article_id>/edit", methods=["GET"])
+    def articles_edit(article_id: int):
+        article = _get_article_or_404(app, article_id)
+        return render_template(
+            "articles_edit.html",
+            article_id=article_id,
+            title_value=article["title"],
+            content_value=article["content"],
+            error=None,
+        )
+
+    @app.route("/articles/<int:article_id>/edit", methods=["POST"])
+    def articles_update(article_id: int):
+        _get_article_or_404(app, article_id)
+        title = request.form.get("title", "")
+        content = request.form.get("content", "")
+
+        error = _validate(title, content)
+        if error is not None:
+            return (
+                render_template(
+                    "articles_edit.html",
+                    article_id=article_id,
+                    title_value=title,
+                    content_value=content,
+                    error=error,
+                ),
+                400,
+            )
+
+        # Only title and content change; id and created_at stay untouched.
+        with _connect(app) as conn:
+            conn.execute(
+                "UPDATE articles SET title = ?, content = ? WHERE id = ?",
+                (title.strip(), content.strip(), article_id),
+            )
+            conn.commit()
+
+        return redirect(url_for("articles_index"))
+
+    # POST only: a GET request to this URL gets "405 Method Not Allowed".
+    @app.route("/articles/<int:article_id>/delete", methods=["POST"])
+    def articles_delete(article_id: int):
+        _get_article_or_404(app, article_id)
+        with _connect(app) as conn:
+            conn.execute("DELETE FROM articles WHERE id = ?", (article_id,))
+            conn.commit()
+        return redirect(url_for("articles_index"))
+
     return app
+
+
+def _get_article_or_404(app: Flask, article_id: int) -> sqlite3.Row:
+    with _connect(app) as conn:
+        row = conn.execute(
+            "SELECT id, title, content, created_at FROM articles WHERE id = ?",
+            (article_id,),
+        ).fetchone()
+    if row is None:
+        abort(404)
+    return row
 
 
 def _validate(title: str, content: str) -> str | None:
