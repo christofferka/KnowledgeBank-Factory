@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Categories — KnowledgeBank</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <main>
+        <h1>Categories</h1>
+        <p><a href="{{ url_for('articles_index') }}">Back to articles</a></p>
+        {% if error %}
+        <p class="error" role="alert">{{ error }}</p>
+        {% endif %}
+        <form method="post" action="{{ url_for('categories_create') }}" novalidate>
+            <div class="field">
+                <label for="name">New category name</label>
+                <input type="text" id="name" name="name" maxlength="100" value="{{ name_value }}">
+            </div>
+            <button type="submit">Create category</button>
+        </form>
+        {% if categories %}
+        <ul class="category-list">
+            {% for category in categories %}
+            <li>{{ category.name }}</li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <p class="empty">No categories yet.</p>
+        {% endif %}
+    </main>
+</body>
+</html>

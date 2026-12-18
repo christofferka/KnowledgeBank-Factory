@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>{{ article.title }} — KnowledgeBank</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <main>
+        <h1>{{ article.title }}</h1>
+        <p><a href="{{ url_for('articles_index') }}">Back to articles</a></p>
+        <p class="category">Category: {{ article.category_name or "Uncategorized" }}</p>
+        <div class="content">{{ article.content }}</div>
+        <p><a href="{{ url_for('articles_edit', article_id=article.id) }}">Edit</a></p>
+    </main>
+</body>
+</html>

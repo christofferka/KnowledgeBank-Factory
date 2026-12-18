@@ -21,6 +21,15 @@
                 <label for="content">Content</label>
                 <textarea id="content" name="content" rows="10">{{ content_value }}</textarea>
             </div>
+            <div class="field">
+                <label for="category_id">Category</label>
+                <select id="category_id" name="category_id">
+                    <option value="">None (uncategorized)</option>
+                    {% for category in categories %}
+                    <option value="{{ category.id }}"{% if category.id == category_value %} selected{% endif %}>{{ category.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
             <button type="submit">Save changes</button>
         </form>
     </main>

@@ -8,12 +8,26 @@
 <body>
     <main>
         <h1>Articles</h1>
-        <p><a href="{{ url_for('articles_new') }}">Create a new article</a></p>
+        <p>
+            <a href="{{ url_for('articles_new') }}">Create a new article</a>
+            | <a href="{{ url_for('categories_index') }}">Manage categories</a>
+        </p>
+        <form method="get" action="{{ url_for('articles_index') }}" class="filter">
+            <label for="category">Category</label>
+            <select id="category" name="category">
+                <option value="">All categories</option>
+                {% for category in categories %}
+                <option value="{{ category.id }}"{% if category.id == selected_category %} selected{% endif %}>{{ category.name }}</option>
+                {% endfor %}
+            </select>
+            <button type="submit">Filter</button>
+        </form>
         {% if articles %}
         <ul class="article-list">
             {% for article in articles %}
             <li class="article">
-                <h2>{{ article.title }}</h2>
+                <h2><a href="{{ url_for('articles_show', article_id=article.id) }}">{{ article.title }}</a></h2>
+                <p class="category">{{ article.category_name or "Uncategorized" }}</p>
                 <p class="preview">{{ article.preview }}</p>
                 <div class="actions">
                     <a href="{{ url_for('articles_edit', article_id=article.id) }}">Edit</a>

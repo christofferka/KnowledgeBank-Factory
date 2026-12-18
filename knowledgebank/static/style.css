@@ -64,3 +64,25 @@ h1 {
     padding: 0.5rem 0.75rem;
     border-radius: 4px;
 }
+
+.field select {
+    font: inherit;
+    padding: 0.4rem;
+}
+
+.filter {
+    margin-bottom: 1rem;
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+}
+
+.category {
+    margin: 0 0 0.3rem 0;
+    font-size: 0.85rem;
+    color: #666;
+}
+
+.content {
+    white-space: pre-wrap;
+}
